@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>URL Shortener & Analytics</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen">
+  <div class="max-w-3xl mx-auto px-4 py-12 space-y-8">
+    <!-- Header -->
+    <header class="text-center space-y-2">
+      <h1 class="text-4xl font-bold tracking-tight bg-gradient-to-r from-sky-400 to-indigo-400 bg-clip-text text-transparent">
+        URL Shortener
+      </h1>
+      <p class="text-slate-400">Shorten links and track click analytics in real time.</p>
+    </header>
+
+    <!-- Shorten Card -->
+    <section class="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4 shadow-xl">
+      <h2 class="text-lg font-semibold">Create a Short Link</h2>
+      <form id="shorten-form" class="flex flex-col sm:flex-row gap-3">
+        <input
+          id="url-input"
+          type="url"
+          required
+          placeholder="https://example.com/very/long/url"
+          class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-sky-400"
+        />
+        <input
+          id="alias-input"
+          type="text"
+          placeholder="Custom alias (optional)"
+          class="sm:w-48 bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 text-sm font-mono focus:outline-none focus:border-sky-400"
+        />
+        <button
+          type="submit"
+          class="bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold px-6 py-3 rounded-xl transition cursor-pointer"
+        >
+          Shorten
+        </button>
+      </form>
+      <p id="shorten-error" class="text-rose-400 text-sm hidden"></p>
+
+      <!-- Result Box -->
+      <div id="result-box" class="hidden bg-slate-950 border border-slate-800 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="truncate">
+          <div class="text-xs text-slate-400">Your short URL</div>
+          <a id="short-link" href="#" target="_blank" class="text-sky-400 font-mono text-sm hover:underline"></a>
+        </div>
+        <div class="flex gap-2 shrink-0">
+          <button id="copy-btn" type="button" class="bg-slate-800 hover:bg-slate-700 px-3 py-2 rounded-lg text-xs font-medium">
+            Copy
+          </button>
+          <button id="view-stats-btn" type="button" class="bg-indigo-500/20 text-indigo-300 hover:bg-indigo-500/30 px-3 py-2 rounded-lg text-xs font-medium">
+            View Stats
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Analytics Card -->
+    <section class="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-5 shadow-xl">
+      <h2 class="text-lg font-semibold">Click Analytics</h2>
+      <form id="stats-form" class="flex flex-col sm:flex-row gap-3">
+        <input
+          id="code-input"
+          type="text"
+          required
+          placeholder="Enter short code (e.g. Y9BEVq)"
+          class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 text-sm font-mono focus:outline-none focus:border-indigo-400"
+        />
+        <button
+          type="submit"
+          class="bg-indigo-500 hover:bg-indigo-400 text-white font-semibold px-6 py-3 rounded-xl transition cursor-pointer"
+        >
+          Check Stats
+        </button>
+      </form>
+      <p id="stats-error" class="text-rose-400 text-sm hidden"></p>
+
+      <div id="stats-panel" class="hidden space-y-6">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div class="bg-slate-950 border border-slate-800 rounded-xl p-4">
+            <div class="text-xs text-slate-400">Total Clicks</div>
+            <div id="stat-total" class="text-3xl font-bold text-sky-400 mt-1">0</div>
+          </div>
+          <div class="bg-slate-950 border border-slate-800 rounded-xl p-4 sm:col-span-2 truncate">
+            <div class="text-xs text-slate-400">Original URL</div>
+            <a id="stat-url" href="#" target="_blank" class="text-sm text-slate-200 hover:text-sky-400 underline block truncate mt-2"></a>
+            <div id="stat-created" class="text-xs text-slate-500 mt-1"></div>
+          </div>
+        </div>
+
+        <div class="bg-slate-950 border border-slate-800 rounded-xl p-4">
+          <div class="text-xs text-slate-400 mb-3">Clicks per Day</div>
+          <canvas id="clicks-chart" height="110"></canvas>
+        </div>
+
+        <div>
+          <div class="text-xs text-slate-400 mb-2">Recent Clicks (latest 10)</div>
+          <div class="overflow-x-auto bg-slate-950 border border-slate-800 rounded-xl">
+            <table class="w-full text-left text-xs">
+              <thead class="text-slate-400 border-b border-slate-800">
+                <tr>
+                  <th class="p-3">Time (UTC)</th>
+                  <th class="p-3">Referer</th>
+                  <th class="p-3">User-Agent</th>
+                </tr>
+              </thead>
+              <tbody id="recent-tbody" class="divide-y divide-slate-800/70"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    let chart = null;
+    let lastCode = "";
+
+    // 1. Shorten URL
+    document.getElementById("shorten-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const url = document.getElementById("url-input").value.trim();
+      const errEl = document.getElementById("shorten-error");
+      const custom_code = document.getElementById("alias-input").value.trim() || null;
+      errEl.classList.add("hidden");
+
+      const res = await fetch("/shorten", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url, custom_code }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        errEl.textContent = data.detail?.[0]?.msg || data.detail || "Failed to shorten URL";
+        errEl.classList.remove("hidden");
+        return;
+      }
+
+      lastCode = data.code;
+      const link = document.getElementById("short-link");
+      link.href = data.short_url;
+      link.textContent = data.short_url;
+      document.getElementById("result-box").classList.remove("hidden");
+    });
+
+    // Copy button
+    document.getElementById("copy-btn").addEventListener("click", async () => {
+      const text = document.getElementById("short-link").textContent;
+      await navigator.clipboard.writeText(text);
+      const btn = document.getElementById("copy-btn");
+      btn.textContent = "Copied!";
+      setTimeout(() => (btn.textContent = "Copy"), 1500);
+    });
+
+    // Jump straight to stats
+    document.getElementById("view-stats-btn").addEventListener("click", () => {
+      document.getElementById("code-input").value = lastCode;
+      loadStats(lastCode);
+    });
+
+    // 2. Load Stats
+    document.getElementById("stats-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      loadStats(document.getElementById("code-input").value.trim());
+    });
+
+    async function loadStats(code) {
+      const errEl = document.getElementById("stats-error");
+      const panel = document.getElementById("stats-panel");
+      errEl.classList.add("hidden");
+
+      const res = await fetch(`/stats/${encodeURIComponent(code)}`);
+      const data = await res.json();
+      if (!res.ok) {
+        panel.classList.add("hidden");
+        errEl.textContent = data.detail || "Short code not found";
+        errEl.classList.remove("hidden");
+        return;
+      }
+
+      document.getElementById("stat-total").textContent = data.total_clicks;
+      const urlEl = document.getElementById("stat-url");
+      urlEl.href = data.original_url;
+      urlEl.textContent = data.original_url;
+      document.getElementById("stat-created").textContent = `Created: ${data.created_at} UTC`;
+
+      // Draw Chart.js bar chart
+      const ctx = document.getElementById("clicks-chart").getContext("2d");
+      if (chart) chart.destroy();
+      chart = new Chart(ctx, {
+        type: "bar",
+        data: {
+          labels: data.daily_clicks.map((d) => d.date),
+          datasets: [{
+            label: "Clicks",
+            data: data.daily_clicks.map((d) => d.count),
+            backgroundColor: "rgba(56, 189, 248, 0.7)",
+            borderRadius: 6,
+          }],
+        },
+        options: {
+          scales: {
+            y: { beginAtZero: true, ticks: { precision: 0, color: "#94a3b8" }, grid: { color: "#1e293b" } },
+            x: { ticks: { color: "#94a3b8" }, grid: { display: false } },
+          },
+          plugins: { legend: { display: false } },
+        },
+      });
+
+      // Recent clicks table
+      const tbody = document.getElementById("recent-tbody");
+      tbody.replaceChildren();
+      if (!data.recent_clicks.length) {
+        const tr = document.createElement("tr");
+        const td = document.createElement("td");
+        td.colSpan = 3;
+        td.className = "p-4 text-center text-slate-500";
+        td.textContent = "No clicks yet — try clicking your short link!";
+        tr.appendChild(td);
+        tbody.appendChild(tr);
+      } else {
+        for (const c of data.recent_clicks) {
+          const tr = document.createElement("tr");
+          for (const [text, cls] of [
+            [c.clicked_at, "p-3 font-mono whitespace-nowrap"],
+            [c.referer || "Direct", "p-3 text-slate-400"],
+            [c.user_agent || "-", "p-3 text-slate-400 truncate max-w-xs"],
+          ]) {
+            const td = document.createElement("td");
+            td.className = cls;
+            td.textContent = text;
+            tr.appendChild(td);
+          }
+          tbody.appendChild(tr);
+        }
+      }
+    }
+  </script>
+</body>
+</html>
